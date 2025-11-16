@@ -9,67 +9,16 @@ import { DEFAULT_DELIMITER, DELIMITERS } from '../../toon/src'
 import { name, version } from '../package.json' with { type: 'json' }
 import { decodeToJson, encodeToToon } from './conversion'
 import { detectMode } from './utils'
+import { exec } from 'child_process'
+import { promisify } from 'util'
+import { readFileSync, existsSync } from 'fs'
 
-export const mainCommand: CommandDef<{
-  input: {
-    type: 'positional'
-    description: string
-    required: false
-  }
-  output: {
-    type: 'string'
-    description: string
-    alias: string
-  }
-  encode: {
-    type: 'boolean'
-    description: string
-    alias: string
-  }
-  decode: {
-    type: 'boolean'
-    description: string
-    alias: string
-  }
-  delimiter: {
-    type: 'string'
-    description: string
-    default: string
-  }
-  indent: {
-    type: 'string'
-    description: string
-    default: string
-  }
-  strict: {
-    type: 'boolean'
-    description: string
-    default: true
-  }
-  keyFolding: {
-    type: 'string'
-    description: string
-    default: string
-  }
-  flattenDepth: {
-    type: 'string'
-    description: string
-  }
-  expandPaths: {
-    type: 'string'
-    description: string
-    default: string
-  }
-  stats: {
-    type: 'boolean'
-    description: string
-    default: false
-  }
-}> = defineCommand({
+const execAsync = promisify(exec)
+
+const toonCommand = defineCommand({
   meta: {
-    name,
-    description: 'TOON CLI — Convert between JSON and TOON formats',
-    version,
+    name: 'toon',
+    description: 'Convert between JSON and TOON formats',
   },
   args: {
     input: {
@@ -196,5 +145,115 @@ export const mainCommand: CommandDef<{
       consola.error(error)
       process.exit(1)
     }
+  },
+})
+
+const trackInstagramCommand = defineCommand({
+  meta: {
+    name: 'track-instagram',
+    description: 'Track an Instagram account for changes and posts',
+  },
+  args: {
+    username: {
+      type: 'string',
+      description: 'Instagram username to track',
+      required: true,
+    },
+    continuous: {
+      type: 'boolean',
+      description: 'Run continuous tracking (default: false)',
+      default: false,
+    },
+    interval: {
+      type: 'number',
+      description: 'Tracking interval in minutes for continuous mode (default: 30)',
+      default: 30,
+    },
+  },
+  async run({ args }) {
+    const { username, continuous, interval } = args
+    console.log(`Starting Instagram tracker for @${username}`)
+
+    const dataFile = path.join(process.cwd(), `${username}_data.json`)
+
+    try {
+      if (continuous) {
+        console.log(`Running in continuous mode with ${interval} minute intervals`)
+        console.log('Press Ctrl+C to stop tracking')
+
+        const trackAndLog = async () => {
+          try {
+            const { stdout } = await execAsync(`python3 track_instagram.py`, {
+              cwd: process.cwd(),
+            })
+            console.log(`[${new Date().toISOString()}] Tracking completed`)
+          } catch (error) {
+            console.error('Error during tracking:', error.message)
+          }
+        }
+
+        // Initial run
+        await trackAndLog()
+
+        // Set up interval
+        const intervalId = setInterval(trackAndLog, interval * 60 * 1000)
+
+        // Handle graceful shutdown
+        process.on('SIGINT', () => {
+          console.log('\nStopping continuous tracking...')
+          clearInterval(intervalId)
+          process.exit(0)
+        })
+
+        // Keep the process running
+        await new Promise(() => {}) // This will run indefinitely until SIGINT
+      } else {
+        // Single run
+        const { stdout, stderr } = await execAsync(`python3 track_instagram.py`, {
+          cwd: process.cwd(),
+        })
+
+        if (stderr) {
+          console.error('Tracker stderr:', stderr)
+        }
+
+        console.log('Tracking completed:')
+        console.log(stdout)
+
+        // Display current data if available
+        if (existsSync(dataFile)) {
+          const data = JSON.parse(readFileSync(dataFile, 'utf-8'))
+          console.log('\nCurrent account data:')
+          console.log(`Username: ${data.username}`)
+          console.log(`Full name: ${data.full_name}`)
+          console.log(`Followers: ${data.followers}`)
+          console.log(`Following: ${data.following}`)
+          console.log(`Posts: ${data.posts}`)
+          console.log(`Private: ${data.is_private}`)
+          console.log(`Verified: ${data.is_verified}`)
+        }
+      }
+    }
+    catch (error) {
+      console.error('Error running Instagram tracker:', error.message)
+      process.exit(1)
+    }
+  },
+})
+
+export const mainCommand = defineCommand({
+  meta: {
+    name,
+    description: 'TOON CLI — Convert between JSON and TOON formats, plus Instagram tracking',
+    version,
+  },
+  subCommands: {
+    toon: toonCommand,
+    'track-instagram': trackInstagramCommand,
+  },
+  async run() {
+    // Default behavior - show help
+    console.log('Use "toon" for TOON format conversion or "track-instagram" for Instagram tracking')
+    console.log('Run with --help for more information')
   },
 })

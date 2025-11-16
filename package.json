@@ -13,6 +13,9 @@
     "test:types": "tsc --noEmit",
     "release": "bumpp -r"
   },
+  "dependencies": {
+    "child_process": "^1.0.2"
+  },
   "devDependencies": {
     "@antfu/eslint-config": "^6.2.0",
     "@types/node": "^24.10.0",
